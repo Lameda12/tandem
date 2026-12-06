@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from tandem.adapters import HookEvent
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
+MATCHER = "Edit|Write|MultiEdit"
 _EVENTS: dict[str, Literal["pre", "post"]] = {
     "PreToolUse": "pre",
     "PostToolUse": "post",

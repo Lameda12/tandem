@@ -6,6 +6,9 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from tandem.adapters import HookEvent
 
+MATCHER = (
+    "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file"
+)
 _EVENTS: dict[str, Literal["pre", "post"]] = {
     "PreToolUse": "pre",
     "PostToolUse": "post",
@@ -33,7 +36,7 @@ def parse(raw: dict) -> HookEvent | None:
     if tool == "edit_file":
         file_path = args.get("Path")
         edits = args.get("Edits")
-        if isinstance(edits, list):
+        if isinstance(edits, list) and edits:
             items = [e for e in edits if isinstance(e, dict)]
             old_snippets = [e.get("Target", "") for e in items]
             new_snippets = [e.get("Replacement", "") for e in items]

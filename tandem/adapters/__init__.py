@@ -20,6 +20,8 @@ class HookEvent:
 
 
 class HookAdapter(Protocol):
+    MATCHER: str
+
     def parse(self, raw: dict) -> HookEvent | None: ...
 
     def format_decision(

@@ -1,9 +1,14 @@
 """Unit tests for Claude Code and Antigravity hook adapters."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from tandem.adapters import HookEvent, antigravity, claude_code, get_adapter
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def test_get_adapter() -> None:
@@ -291,3 +296,156 @@ def test_antigravity_format_decision() -> None:
         "reason": "busy",
     }
     assert antigravity.format_decision("post", True) == {}
+
+
+def _load_fixture(name: str) -> list[dict]:
+    lines = (FIXTURES / name).read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def test_claude_code_captured_fixtures() -> None:
+    payloads = _load_fixture("claude_code_captured.jsonl")
+    assert len(payloads) == 6
+    parsed = [claude_code.parse(p) for p in payloads]
+
+    expected = [
+        HookEvent(
+            agent="11111111-1111-4111-8111-111111111111",
+            event="pre",
+            tool="Edit",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):\n    return True"],
+            new_snippets=[
+                'def login(user):\n    """Log in user. Return True on success."""\n    return True'
+            ],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+        HookEvent(
+            agent="11111111-1111-4111-8111-111111111111",
+            event="post",
+            tool="Edit",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):\n    return True"],
+            new_snippets=[
+                'def login(user):\n    """Log in user. Return True on success."""\n    return True'
+            ],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+        HookEvent(
+            agent="11111111-1111-4111-8111-111111111111",
+            event="pre",
+            tool="Write",
+            file_path="/private/tmp/tandem-scratch/b.py",
+            old_snippets=[],
+            new_snippets=None,
+            cwd="/private/tmp/tandem-scratch",
+            content='from a import login\n\nlogin("alice")\n',
+        ),
+        HookEvent(
+            agent="11111111-1111-4111-8111-111111111111",
+            event="post",
+            tool="Write",
+            file_path="/private/tmp/tandem-scratch/b.py",
+            old_snippets=[],
+            new_snippets=None,
+            cwd="/private/tmp/tandem-scratch",
+            content='from a import login\n\nlogin("alice")\n',
+        ),
+        HookEvent(
+            agent="11111111-1111-4111-8111-111111111111",
+            event="pre",
+            tool="Edit",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):"],
+            new_snippets=["def login(username: str):"],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+        HookEvent(
+            agent="11111111-1111-4111-8111-111111111111",
+            event="post",
+            tool="Edit",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):"],
+            new_snippets=["def login(username: str):"],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+    ]
+    assert parsed == expected
+
+
+def test_antigravity_captured_fixtures() -> None:
+    payloads = _load_fixture("antigravity_captured.jsonl")
+    assert len(payloads) == 6
+    parsed = [antigravity.parse(p) for p in payloads]
+
+    expected = [
+        HookEvent(
+            agent="22222222-2222-4222-8222-222222222222",
+            event="pre",
+            tool="edit_file",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):\n    return True"],
+            new_snippets=[
+                'def login(user):\n    """Log in a user."""\n    return True'
+            ],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+        HookEvent(
+            agent="22222222-2222-4222-8222-222222222222",
+            event="post",
+            tool="edit_file",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):\n    return True"],
+            new_snippets=[
+                'def login(user):\n    """Log in a user."""\n    return True'
+            ],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+        HookEvent(
+            agent="22222222-2222-4222-8222-222222222222",
+            event="pre",
+            tool="write_file",
+            file_path="/private/tmp/tandem-scratch/b.py",
+            old_snippets=[],
+            new_snippets=None,
+            cwd="/private/tmp/tandem-scratch",
+            content='from a import login\n\nlogin("alice")\n',
+        ),
+        HookEvent(
+            agent="22222222-2222-4222-8222-222222222222",
+            event="post",
+            tool="write_file",
+            file_path="/private/tmp/tandem-scratch/b.py",
+            old_snippets=[],
+            new_snippets=None,
+            cwd="/private/tmp/tandem-scratch",
+            content='from a import login\n\nlogin("alice")\n',
+        ),
+        HookEvent(
+            agent="22222222-2222-4222-8222-222222222222",
+            event="pre",
+            tool="edit_file",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):"],
+            new_snippets=["def login(username: str) -> bool:"],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+        HookEvent(
+            agent="22222222-2222-4222-8222-222222222222",
+            event="post",
+            tool="edit_file",
+            file_path="/private/tmp/tandem-scratch/a.py",
+            old_snippets=["def login(user):"],
+            new_snippets=["def login(username: str) -> bool:"],
+            cwd="/private/tmp/tandem-scratch",
+            content="",
+        ),
+    ]
+    assert parsed == expected
