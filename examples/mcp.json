@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tandem": {
+      "command": "/Users/dev/tandem/tandem/.venv/bin/python",
+      "args": ["-m", "tandem.mcp_server"],
+      "env": { "TANDEM_URL": "http://127.0.0.1:8787" }
+    }
+  }
+}

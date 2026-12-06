@@ -1,0 +1,19 @@
+[project]
+name = "tandem"
+version = "0.1.0"
+description = "Coordination layer so teammates' AI coding agents stop overwriting each other"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+server = ["fastapi>=0.110", "uvicorn>=0.29"]
+symbols = ["tree-sitter>=0.23", "tree-sitter-language-pack>=0.7"]
+mcp = ["mcp>=1.2"]
+dev = ["tandem[server,symbols,mcp]", "httpx", "pytest>=8"]
+
+[project.scripts]
+tandem = "tandem.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

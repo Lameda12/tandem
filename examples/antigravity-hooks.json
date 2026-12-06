@@ -1,0 +1,29 @@
+{
+  "tandem": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/dev/tandem/tandem/.venv/bin/python -m tandem.hook --agent antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|replace_file_content|multi_replace_file_content|write_to_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/Users/dev/tandem/tandem/.venv/bin/python -m tandem.hook --agent antigravity",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
