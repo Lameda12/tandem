@@ -17,6 +17,20 @@ from tandem.adapters import antigravity, claude_code
 
 _GIT_HOOK_START = "# >>> tandem post-commit >>>"
 _GIT_HOOK_END = "# <<< tandem post-commit <<<"
+DEFAULT_LOG_PATH = "~/.cache/tandem/tandem.log"
+
+
+def _format_env_val(value: str) -> str:
+    if value.startswith("~/") and not any(ch.isspace() for ch in value):
+        return value
+    return shlex.quote(value)
+
+
+def _hook_command(python_bin: str, agent: str, log_path: str) -> str:
+    return (
+        f"TANDEM_LOG={_format_env_val(log_path)} "
+        f"{shlex.quote(python_bin)} -m tandem.hook --agent {agent}"
+    )
 
 
 def _python_bin() -> str:
@@ -65,14 +79,16 @@ def _is_tandem_hook_entry(entry: object) -> bool:
     return False
 
 
-def _configure_claude_code(root: Path, python_bin: str, url: str) -> list[Path]:
+def _configure_claude_code(
+    root: Path, python_bin: str, url: str, log_path: str
+) -> list[Path]:
     settings_path = root / ".claude" / "settings.json"
     data = _load_json(settings_path)
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError(f"{settings_path}: 'hooks' must be a JSON object")
 
-    cmd = f"{shlex.quote(python_bin)} -m tandem.hook --agent claude-code"
+    cmd = _hook_command(python_bin, "claude-code", log_path)
     entry = {
         "matcher": claude_code.MATCHER,
         "hooks": [{"type": "command", "command": cmd, "timeout": 5}],
@@ -96,10 +112,12 @@ def _configure_claude_code(root: Path, python_bin: str, url: str) -> list[Path]:
     return [settings_path, mcp_path]
 
 
-def _configure_antigravity(root: Path, python_bin: str, url: str) -> list[Path]:
+def _configure_antigravity(
+    root: Path, python_bin: str, url: str, log_path: str
+) -> list[Path]:
     hooks_path = root / ".agents" / "hooks.json"
     data = _load_json(hooks_path)
-    cmd = f"{shlex.quote(python_bin)} -m tandem.hook --agent antigravity"
+    cmd = _hook_command(python_bin, "antigravity", log_path)
     data["tandem"] = {
         "enabled": True,
         "PreToolUse": [
@@ -199,9 +217,13 @@ def _cmd_init(args: argparse.Namespace) -> int:
     written: list[Path] = []
     try:
         if args.agent in ("claude-code", "all"):
-            written.extend(_configure_claude_code(target_root, python_bin, args.url))
+            written.extend(
+                _configure_claude_code(target_root, python_bin, args.url, args.log)
+            )
         if args.agent in ("antigravity", "all"):
-            written.extend(_configure_antigravity(target_root, python_bin, args.url))
+            written.extend(
+                _configure_antigravity(target_root, python_bin, args.url, args.log)
+            )
         if root is not None:
             written.append(_install_git_hook(root, python_bin))
     except (ValueError, json.JSONDecodeError, OSError, subprocess.SubprocessError) as exc:
@@ -345,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--url",
         default=common.CFG.url,
         help=f"Tandem server URL for MCP config (default: {common.CFG.url})",
+    )
+    p_init.add_argument(
+        "--log",
+        default=DEFAULT_LOG_PATH,
+        help=f"Hook JSONL log path for TANDEM_LOG (default: {DEFAULT_LOG_PATH})",
     )
     p_init.set_defaults(func=_cmd_init)
 

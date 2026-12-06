@@ -151,7 +151,7 @@ def test_init_merges_without_clobbering_is_idempotent_and_wires_git_hook(
     assert cc["hooks"]["PreToolUse"][0]["matcher"] == "Bash"
     assert len(cc["hooks"]["PostToolUse"]) == 1
     assert cc["hooks"]["PreToolUse"][1]["hooks"][0]["command"] == (
-        f"{quoted_python} -m tandem.hook --agent claude-code"
+        f"TANDEM_LOG=~/.cache/tandem/tandem.log {quoted_python} -m tandem.hook --agent claude-code"
     )
 
     # .mcp.json preserved + tandem added with absolute interpreter
@@ -168,7 +168,7 @@ def test_init_merges_without_clobbering_is_idempotent_and_wires_git_hook(
     assert "custom-lint" in agy_hooks
     assert agy_hooks["tandem"]["enabled"] is True
     assert agy_hooks["tandem"]["PreToolUse"][0]["hooks"][0]["command"] == (
-        f"{quoted_python} -m tandem.hook --agent antigravity"
+        f"TANDEM_LOG=~/.cache/tandem/tandem.log {quoted_python} -m tandem.hook --agent antigravity"
     )
     agy_mcp = json.loads((temp_repo / ".agents" / "mcp_config.json").read_text())
     assert agy_mcp["mcpServers"]["sqlite"] == {"command": "sqlite-mcp"}

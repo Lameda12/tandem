@@ -97,6 +97,7 @@ def _run_hook(
     cwd: Path,
     cache_dir: Path,
     timeout: str = "1.5",
+    log_path: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
@@ -105,6 +106,8 @@ def _run_hook(
         "TANDEM_CACHE_DIR": str(cache_dir),
         "PYTHONPATH": str(REPO_ROOT),
     }
+    if log_path is not None:
+        env["TANDEM_LOG"] = str(log_path)
     return subprocess.run(
         [sys.executable, "-m", "tandem.hook", "--agent", agent],
         input=json.dumps(payload),
@@ -512,3 +515,114 @@ def test_incremental_git_hook_index_and_init_and_fail_open(
             assert res_down.stdout == ""
         else:
             assert json.loads(res_down.stdout) == {}
+
+
+def test_tandem_log_records_pre_post_and_fails_open(
+    tandem_server: str, temp_repo: Path, tmp_path: Path
+) -> None:
+    cache_dir = tmp_path / "log_cache"
+    log_file = tmp_path / "logs" / "tandem.log"
+    a_py = temp_repo / "a.py"
+
+    idx = _run_cli(["index"], tandem_server, temp_repo)
+    assert idx.returncode == 0, idx.stderr
+
+    # Agent A edits a.py so Agent B gets a same_file advisory
+    old_a = a_py.read_text()
+    mid_a = "def login(user):\n    return bool(user)\n"
+    a_py.write_text(mid_a)
+    r_post_a = _run_hook(
+        "claude-code",
+        {
+            "session_id": "cc-log-a",
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Edit",
+            "cwd": str(temp_repo),
+            "tool_input": {"file_path": str(a_py), "old_string": old_a, "new_string": mid_a},
+        },
+        tandem_server,
+        temp_repo,
+        cache_dir,
+        log_path=log_file,
+    )
+    assert r_post_a.returncode == 0
+
+    # Agent B (antigravity): PreToolUse denied, retry allowed, then breaking PostToolUse impact
+    new_a = "def login(user, password):\n    return bool(user and password)\n"
+    agy_pre_payload = {
+        "conversationId": "agy-log-b",
+        "hookEventName": "PreToolUse",
+        "cwd": str(temp_repo),
+        "toolCall": {
+            "id": "call_log_1",
+            "name": "edit_file",
+            "args": {"Path": str(a_py), "Target": mid_a, "Replacement": new_a},
+        },
+    }
+    r_deny = _run_hook(
+        "antigravity", agy_pre_payload, tandem_server, temp_repo, cache_dir, log_path=log_file
+    )
+    assert json.loads(r_deny.stdout)["decision"] == "deny"
+
+    r_allow = _run_hook(
+        "antigravity", agy_pre_payload, tandem_server, temp_repo, cache_dir, log_path=log_file
+    )
+    assert json.loads(r_allow.stdout) == {"decision": "allow"}
+
+    a_py.write_text(new_a)
+    r_impact = _run_hook(
+        "antigravity",
+        {
+            **agy_pre_payload,
+            "hookEventName": "PostToolUse",
+            "error": "",
+            "result": "Made 1 replacement in a.py.",
+        },
+        tandem_server,
+        temp_repo,
+        cache_dir,
+        log_path=log_file,
+    )
+    assert "b.py" in json.loads(r_impact.stdout)["overwriteResult"]
+
+    entries = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+    assert len(entries) == 4
+    for entry in entries:
+        assert set(entry) == {"ts", "adapter", "event", "file", "advisories", "impact", "sent"}
+
+    assert entries[0]["adapter"] == "claude-code"
+    assert entries[0]["event"] == "post"
+    assert entries[0]["file"] == "a.py"
+    assert entries[0]["sent"] == r_post_a.stdout
+
+    assert entries[1]["adapter"] == "antigravity"
+    assert entries[1]["event"] == "pre"
+    assert entries[1]["file"] == "a.py"
+    assert any(a["kind"] == "same_file" for a in entries[1]["advisories"])
+    assert entries[1]["impact"] == []
+    assert entries[1]["sent"] == r_deny.stdout
+
+    assert entries[2]["adapter"] == "antigravity"
+    assert entries[2]["event"] == "pre"
+    assert entries[2]["sent"] == r_allow.stdout
+
+    assert entries[3]["adapter"] == "antigravity"
+    assert entries[3]["event"] == "post"
+    assert entries[3]["file"] == "a.py"
+    assert entries[3]["advisories"] == []
+    assert entries[3]["impact"] == [{"symbol": "login", "files": ["b.py"]}]
+    assert entries[3]["sent"] == r_impact.stdout
+
+    # Unwritable TANDEM_LOG fails open silently
+    blocker = tmp_path / "not_a_dir"
+    blocker.write_text("x")
+    r_bad_log = _run_hook(
+        "antigravity",
+        agy_pre_payload,
+        tandem_server,
+        temp_repo,
+        cache_dir,
+        log_path=blocker / "tandem.log",
+    )
+    assert r_bad_log.returncode == 0
+    assert json.loads(r_bad_log.stdout) == {"decision": "allow"}
