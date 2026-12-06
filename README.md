@@ -2,6 +2,9 @@
 
 your agents, same repo, not stepping on each other.
 
+![tandem demo](docs/demo.gif)
+[Watch the full 45s demo](docs/demo.mp4)
+
 Two agents, one repo. Claude Code edits `a.py`. A minute later an Antigravity agent goes to edit the same file from a stale read. Real `tandem serve` log:
 
 ```
