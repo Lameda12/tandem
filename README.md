@@ -2,34 +2,36 @@
 
 your agents, same repo, not stepping on each other.
 
-Real server log: a Claude Code session edits `a.py`, then an Antigravity agent tries to edit the same file.
+Two agents, one repo. Claude Code edits `a.py`. A minute later an Antigravity agent goes to edit the same file from a stale read. Real `tandem serve` log:
 
 ```
-INFO:     127.0.0.1:65039 - "POST /v1/check HTTP/1.1" 200 OK    # claude code: pre-edit check, clear
-INFO:     127.0.0.1:65040 - "POST /v1/events HTTP/1.1" 200 OK   # claude code: reports edit to a.py (symbol: login)
-INFO:     127.0.0.1:65041 - "POST /v1/check HTTP/1.1" 200 OK    # antigravity: pre-edit check, conflict -> denied
-INFO:     127.0.0.1:65042 - "POST /v1/ack HTTP/1.1" 200 OK      # antigravity: warning acknowledged
-INFO:     127.0.0.1:65043 - "POST /v1/check HTTP/1.1" 200 OK    # antigravity: retry, allowed
-INFO:     127.0.0.1:65044 - "POST /v1/events HTTP/1.1" 200 OK   # antigravity: reports its edit
+INFO:     127.0.0.1:58272 - "POST /v1/check HTTP/1.1" 200 OK    # claude code: pre-edit check, clear
+INFO:     127.0.0.1:58273 - "POST /v1/events HTTP/1.1" 200 OK   # claude code: reports edit to a.py (symbol: login)
+INFO:     127.0.0.1:58274 - "POST /v1/check HTTP/1.1" 200 OK    # antigravity: pre-edit check, conflict, denied
+INFO:     127.0.0.1:58275 - "POST /v1/ack HTTP/1.1" 200 OK      # antigravity: warning acknowledged
+INFO:     127.0.0.1:58276 - "POST /v1/check HTTP/1.1" 200 OK    # antigravity: retry after re-reading, allowed
+INFO:     127.0.0.1:58277 - "POST /v1/events HTTP/1.1" 200 OK   # antigravity: reports its edit
 ```
 
-What the Antigravity agent saw on its first attempt:
+check, ack, check, events. What the Antigravity agent got back on its first attempt:
 
 ```json
-{"decision": "deny", "reason": "tandem: teammates' agents are active around a.py:\n- [high] dev's agent edited a.py just now (1 lines, branch master)\nRe-read the file (and the changed symbols) so you build on their work, adjust your plan if needed, then retry. The retry will be allowed."}
+{"decision": "deny", "reason": "tandem: teammates' agents are active around a.py:\n- [high] dev's agent edited a.py just now (3 lines, branch master)\nRe-read the file (and the changed symbols) so you build on their work, adjust your plan if needed, then retry. The retry will be allowed."}
 ```
+
+One denied attempt, one re-read, no overwrite.
 
 ## the problem
 
 Two coding agents on one repo don't know about each other, so one rewrites a function the other changed a minute ago, working from a stale read of the file. Git only notices at merge time, or never, if both agents work in the same checkout. By then the context of why each change was made is gone and you're resolving it by hand.
 
-## quickstart
+## 60-second quickstart
 
 Needs Python 3.10+ and git.
 
 ```sh
 # terminal 1: install and run the server
-git clone <this repo> tandem && cd tandem
+git clone https://github.com/Lameda12/tandem.git && cd tandem
 python3 -m venv .venv && .venv/bin/pip install -e '.[server,symbols,mcp]'
 .venv/bin/tandem serve                     # http://127.0.0.1:8787, SQLite in ./tandem.db
 
