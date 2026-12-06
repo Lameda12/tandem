@@ -103,6 +103,12 @@ def test_claude_code_ignores_non_edit_and_missing_path() -> None:
 def test_claude_code_format_decision() -> None:
     assert claude_code.format_decision("pre", True) is None
     assert claude_code.format_decision("post", True) is None
+    assert claude_code.format_decision("post", True, "login() signature changed") == {
+        "hookSpecificOutput": {
+            "hookEventName": "PostToolUse",
+            "additionalContext": "login() signature changed",
+        }
+    }
     assert claude_code.format_decision("pre", False, "conflict") == {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
@@ -296,6 +302,12 @@ def test_antigravity_format_decision() -> None:
         "reason": "busy",
     }
     assert antigravity.format_decision("post", True) == {}
+    assert antigravity.format_decision(
+        "post", True, "login() signature changed", tool_result="Made 1 replacement."
+    ) == {"overwriteResult": "Made 1 replacement.\n\nlogin() signature changed"}
+    assert antigravity.format_decision(
+        "post", True, "login() signature changed"
+    ) == {"overwriteResult": "login() signature changed"}
 
 
 def _load_fixture(name: str) -> list[dict]:
@@ -406,6 +418,7 @@ def test_antigravity_captured_fixtures() -> None:
             ],
             cwd="/private/tmp/tandem-scratch",
             content="",
+            result="Made 1 replacement in /private/tmp/tandem-scratch/a.py starting at line 1 (+1/-0 lines).",
         ),
         HookEvent(
             agent="22222222-2222-4222-8222-222222222222",
@@ -426,6 +439,7 @@ def test_antigravity_captured_fixtures() -> None:
             new_snippets=None,
             cwd="/private/tmp/tandem-scratch",
             content='from a import login\n\nlogin("alice")\n',
+            result="Created file.",
         ),
         HookEvent(
             agent="22222222-2222-4222-8222-222222222222",
@@ -446,6 +460,7 @@ def test_antigravity_captured_fixtures() -> None:
             new_snippets=["def login(username: str) -> bool:"],
             cwd="/private/tmp/tandem-scratch",
             content="",
+            result="Made 1 replacement in /private/tmp/tandem-scratch/a.py starting at line 1 (+1/-1 lines).",
         ),
     ]
     assert parsed == expected

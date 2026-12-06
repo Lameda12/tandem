@@ -136,6 +136,26 @@ def touched(path: str, after: str, snippets: list[str] | None) -> list[str]:
     return sorted(names)
 
 
+def signatures(path: str, source: str) -> dict[str, list[str]]:
+    """First line of each symbol definition, keyed by symbol name."""
+    defs = definitions(path, source)
+    if not defs:
+        return {}
+    lines = source.splitlines()
+    sigs: dict[str, list[str]] = {}
+    for name, start_line, _ in defs:
+        if 0 <= start_line < len(lines):
+            sigs.setdefault(name, []).append(lines[start_line].strip())
+    return {name: sorted(vals) for name, vals in sigs.items()}
+
+
+def breaking_symbols(
+    before: dict[str, list[str]], after: dict[str, list[str]]
+) -> list[str]:
+    """Return symbols whose signature changed or whose definition was deleted."""
+    return sorted(name for name, sigs in before.items() if after.get(name) != sigs)
+
+
 def warm(languages: Iterable[str] = WARM_LANGUAGES) -> dict[str, str | None]:
     """Pre-download and cache tree-sitter grammars for the given languages."""
     if tslp is None:

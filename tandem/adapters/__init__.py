@@ -17,6 +17,7 @@ class HookEvent:
     new_snippets: list[str] | None  # None = whole-file write
     cwd: str
     content: str = ""  # incoming content for whole-file writes (used in pre())
+    result: str = ""  # native PostToolUse tool result string, if provided
 
 
 class HookAdapter(Protocol):
@@ -25,7 +26,11 @@ class HookAdapter(Protocol):
     def parse(self, raw: dict) -> HookEvent | None: ...
 
     def format_decision(
-        self, event: Literal["pre", "post"], allow: bool, reason: str = ""
+        self,
+        event: Literal["pre", "post"],
+        allow: bool,
+        reason: str = "",
+        tool_result: str = "",
     ) -> dict | None: ...
 
 

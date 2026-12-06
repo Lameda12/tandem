@@ -56,9 +56,17 @@ def branch(root: Path) -> str:
     return _git(root, "rev-parse", "--abbrev-ref", "HEAD")
 
 
-def call(method: str, path: str, room: str, body: dict | None = None) -> dict:
+def call(
+    method: str,
+    path: str,
+    room: str,
+    body: dict | None = None,
+    *,
+    base_url: str | None = None,
+) -> dict:
+    url = (base_url or CFG.url).rstrip("/")
     req = urllib.request.Request(
-        f"{CFG.url}{path}",
+        f"{url}{path}",
         method=method,
         data=json.dumps(body).encode() if body is not None else None,
         headers={

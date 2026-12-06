@@ -12,7 +12,7 @@ import urllib.error
 from collections.abc import Iterable
 from pathlib import Path
 
-from tandem import common, symbols
+from tandem import common, indexer, symbols
 from tandem.adapters import antigravity, claude_code
 
 _GIT_HOOK_START = "# >>> tandem post-commit >>>"
@@ -215,7 +215,28 @@ def _cmd_init(args: argparse.Namespace) -> int:
             display = path
         print(f"configured: {display}")
 
-    return _run_warm(warn_only=True)
+    _run_warm(warn_only=True)
+    if root is not None:
+        try:
+            res = indexer.index_repo(root, url=args.url)
+            print(f"indexed {res['indexed']} file(s)")
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"warning: skipped initial index ({exc})", file=sys.stderr)
+    return 0
+
+
+def _cmd_index(args: argparse.Namespace) -> int:
+    root = common.repo_root(Path.cwd())
+    if root is None:
+        print("error: not inside a git repository", file=sys.stderr)
+        return 1
+    try:
+        res = indexer.index_repo(root)
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"error: failed to index repository: {exc}", file=sys.stderr)
+        return 1
+    print(f"indexed {res['indexed']} file(s)")
+    return 0
 
 
 def _format_table(headers: list[str], rows: list[list[str]]) -> list[str]:
@@ -326,6 +347,12 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"Tandem server URL for MCP config (default: {common.CFG.url})",
     )
     p_init.set_defaults(func=_cmd_init)
+
+    p_index = sub.add_parser(
+        "index",
+        help="Index symbol uses of tracked files for impact warnings",
+    )
+    p_index.set_defaults(func=_cmd_index)
 
     p_status = sub.add_parser(
         "status",

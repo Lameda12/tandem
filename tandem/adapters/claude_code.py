@@ -54,7 +54,10 @@ def parse(raw: dict) -> HookEvent | None:
 
 
 def format_decision(
-    event: Literal["pre", "post"], allow: bool, reason: str = ""
+    event: Literal["pre", "post"],
+    allow: bool,
+    reason: str = "",
+    tool_result: str = "",
 ) -> dict | None:
     if event == "pre" and not allow:
         return {
@@ -62,6 +65,13 @@ def format_decision(
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
                 "permissionDecisionReason": reason,
+            }
+        }
+    if event == "post" and reason:
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PostToolUse",
+                "additionalContext": reason,
             }
         }
     return None

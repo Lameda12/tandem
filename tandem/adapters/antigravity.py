@@ -82,13 +82,20 @@ def parse(raw: dict) -> HookEvent | None:
         new_snippets=new_snippets,
         cwd=cwd,
         content=content,
+        result=str(raw.get("result") or ""),
     )
 
 
 def format_decision(
-    event: Literal["pre", "post"], allow: bool, reason: str = ""
+    event: Literal["pre", "post"],
+    allow: bool,
+    reason: str = "",
+    tool_result: str = "",
 ) -> dict | None:
     if event == "post":
+        if reason:
+            msg = f"{tool_result}\n\n{reason}" if tool_result else reason
+            return {"overwriteResult": msg}
         return {}
     if allow:
         return {"decision": "allow"}

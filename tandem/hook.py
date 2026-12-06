@@ -11,8 +11,10 @@ Fail-open: any error, timeout or missing server exits 0 with an allow decision.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Literal
@@ -23,8 +25,46 @@ from tandem import common, symbols  # noqa: E402
 from tandem.adapters import HookAdapter, HookEvent, get_adapter  # noqa: E402
 
 
+def _sig_cache_path(agent: str, abs_path: Path) -> Path:
+    base = Path(
+        os.environ.get("TANDEM_CACHE_DIR") or (Path.home() / ".cache" / "tandem")
+    )
+    session = re.sub(r"[^A-Za-z0-9_-]+", "_", agent) or "unknown"
+    digest = hashlib.sha256(str(abs_path).encode()).hexdigest()[:16]
+    return base / session / f"{digest}.json"
+
+
+def _save_signatures(agent: str, abs_path: Path, sigs: dict[str, list[str]]) -> None:
+    try:
+        path = _sig_cache_path(agent, abs_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(sigs), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _pop_signatures(agent: str, abs_path: Path) -> dict[str, list[str]] | None:
+    path = _sig_cache_path(agent, abs_path)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        path.unlink(missing_ok=True)
+        if isinstance(data, dict):
+            return {
+                str(k): [str(x) for x in v]
+                for k, v in data.items()
+                if isinstance(v, list)
+            }
+    except (OSError, ValueError):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return None
+
+
 def pre(ev: HookEvent, root: Path, rel: str, abs_path: Path) -> tuple[bool, str]:
     current = symbols.read(abs_path)
+    _save_signatures(ev.agent, abs_path, symbols.signatures(rel, current))
     incoming = (
         ev.content if ev.new_snippets is None else "\n".join(ev.new_snippets)
     )
@@ -55,20 +95,48 @@ def post(ev: HookEvent, root: Path, rel: str, abs_path: Path) -> tuple[bool, str
     after = symbols.read(abs_path)
     snippets = None if ev.new_snippets is None else ev.new_snippets + ev.old_snippets
     touched = symbols.touched(rel, after, snippets)
+    uses = sorted(symbols.used_names(rel, after))[:5000]
     lines = (
         after.count("\n") + 1
         if ev.new_snippets is None
         else sum(s.count("\n") + 1 for s in ev.new_snippets)
     )
 
-    common.call("POST", "/v1/events", common.room_id(root), {
+    room = common.room_id(root)
+    common.call("POST", "/v1/events", room, {
         "agent": ev.agent,
         "user": common.user_name(root),
         "path": rel,
         "branch": common.branch(root),
         "symbols": touched[:500],
         "lines": lines,
+        "uses": uses,
     })
+
+    before_sigs = _pop_signatures(ev.agent, abs_path)
+    if before_sigs is not None:
+        breaking = symbols.breaking_symbols(
+            before_sigs, symbols.signatures(rel, after)
+        )
+        if breaking:
+            res = common.call("POST", "/v1/impact", room, {
+                "path": rel,
+                "symbols": breaking[:500],
+            })
+            parts = []
+            for item in res.get("impact") or []:
+                files = item.get("files") or []
+                if not files:
+                    continue
+                verb = "calls" if len(files) == 1 else "call"
+                parts.append(
+                    f"{item['symbol']}() signature changed; {', '.join(files)} {verb} it."
+                )
+            if parts:
+                return (
+                    True,
+                    " ".join(parts) + " Update callers or confirm they're fine.",
+                )
     return True, ""
 
 
@@ -144,7 +212,11 @@ def main(argv: list[str] | None = None) -> None:
 
         handler = pre if ev.event == "pre" else post
         allow, reason = handler(ev, root, rel, abs_path)
-        _emit(adapter.format_decision(event_kind, allow=allow, reason=reason))
+        _emit(
+            adapter.format_decision(
+                event_kind, allow=allow, reason=reason, tool_result=ev.result
+            )
+        )
     except Exception as exc:  # fail open, never block coding
         if os.environ.get("TANDEM_DEBUG"):
             print(f"tandem hook error: {exc!r}", file=sys.stderr)

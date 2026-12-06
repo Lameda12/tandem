@@ -59,3 +59,26 @@ def test_typescript_touched() -> None:
     )
     assert "login" in touched
     assert "logout" not in touched
+
+
+def test_python_and_ts_signatures_and_breaking_symbols() -> None:
+    py_before = "def login(user):\n    return True\n\ndef keep():\n    return 1\n"
+    py_after_body = "def login(user):\n    return bool(user)\n\ndef keep():\n    return 1\n\ndef added():\n    return 2\n"
+    py_after_break = "def login(user, password):\n    return bool(user and password)\n"
+
+    sigs_before = symbols.signatures("a.py", py_before)
+    assert sigs_before == {"login": ["def login(user):"], "keep": ["def keep():"]}
+    assert symbols.breaking_symbols(
+        sigs_before, symbols.signatures("a.py", py_after_body)
+    ) == []
+    assert symbols.breaking_symbols(
+        sigs_before, symbols.signatures("a.py", py_after_break)
+    ) == ["keep", "login"]
+
+    ts_changed = TS_SOURCE.replace(
+        "export function login(user: User): boolean {",
+        "export function login(user: User, mfa: boolean): boolean {",
+    )
+    ts_before = symbols.signatures("auth.ts", TS_SOURCE)
+    ts_after = symbols.signatures("auth.ts", ts_changed)
+    assert symbols.breaking_symbols(ts_before, ts_after) == ["login"]

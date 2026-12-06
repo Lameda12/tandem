@@ -42,6 +42,12 @@ CREATE TABLE IF NOT EXISTS acks (
   room TEXT NOT NULL, agent TEXT NOT NULL, key TEXT NOT NULL, ts REAL NOT NULL,
   PRIMARY KEY (room, agent, key)
 );
+CREATE TABLE IF NOT EXISTS file_uses (
+  room TEXT NOT NULL, path TEXT NOT NULL,
+  uses TEXT NOT NULL DEFAULT '[]', ts REAL NOT NULL,
+  PRIMARY KEY (room, path)
+);
+CREATE INDEX IF NOT EXISTS file_uses_room ON file_uses(room);
 """
 
 
@@ -85,6 +91,26 @@ class EditEvent(BaseModel):
     branch: str | None = None
     symbols: list[str] = Field(default_factory=list, max_length=500)
     lines: int = 0
+    uses: list[str] | None = Field(default=None, max_length=5000)
+
+
+class IndexRequest(BaseModel):
+    files: dict[str, list[str]] = Field(default_factory=dict)
+    deleted: list[str] = Field(default_factory=list)
+
+
+class ImpactRequest(BaseModel):
+    path: str
+    symbols: list[str] = Field(default_factory=list, max_length=500)
+
+
+class ImpactItem(BaseModel):
+    symbol: str
+    files: list[str]
+
+
+class ImpactResponse(BaseModel):
+    impact: list[ImpactItem]
 
 
 class CheckRequest(BaseModel):
@@ -152,14 +178,66 @@ def healthz() -> dict:
 
 @app.post("/v1/events")
 def report_edit(ev: EditEvent, room: str = Depends(room_dep)) -> dict:
+    now = time.time()
     with db() as c:
         c.execute(
             "INSERT INTO events(room,user,agent,branch,path,symbols,lines,ts)"
             " VALUES (?,?,?,?,?,?,?,?)",
             (room, ev.user, ev.agent, ev.branch, ev.path,
-             json.dumps(sorted(set(ev.symbols))), ev.lines, time.time()),
+             json.dumps(sorted(set(ev.symbols))), ev.lines, now),
         )
+        if ev.uses is not None:
+            c.execute(
+                "INSERT OR REPLACE INTO file_uses(room,path,uses,ts) VALUES (?,?,?,?)",
+                (room, ev.path, json.dumps(sorted(set(ev.uses))[:5000]), now),
+            )
     return {"ok": True}
+
+
+@app.post("/v1/index")
+def index_files(req: IndexRequest, room: str = Depends(room_dep)) -> dict:
+    now = time.time()
+    with db() as c:
+        if req.files:
+            c.executemany(
+                "INSERT OR REPLACE INTO file_uses(room,path,uses,ts) VALUES (?,?,?,?)",
+                [
+                    (room, path, json.dumps(sorted(set(uses))[:5000]), now)
+                    for path, uses in req.files.items()
+                ],
+            )
+        if req.deleted:
+            c.executemany(
+                "DELETE FROM file_uses WHERE room=? AND path=?",
+                [(room, path) for path in req.deleted],
+            )
+    return {"ok": True, "indexed": len(req.files), "deleted": len(req.deleted)}
+
+
+@app.post("/v1/impact", response_model=ImpactResponse)
+def impact(req: ImpactRequest, room: str = Depends(room_dep)) -> ImpactResponse:
+    wanted = set(req.symbols)
+    if not wanted:
+        return ImpactResponse(impact=[])
+
+    hits: dict[str, list[str]] = {}
+    with db() as c:
+        rows = c.execute(
+            "SELECT path, uses FROM file_uses WHERE room=? AND path!=? ORDER BY path",
+            (room, req.path),
+        ).fetchall()
+
+    for row in rows:
+        matched = wanted & set(json.loads(row["uses"]))
+        for sym in matched:
+            hits.setdefault(sym, []).append(row["path"])
+
+    return ImpactResponse(
+        impact=[
+            ImpactItem(symbol=sym, files=sorted(paths))
+            for sym, paths in sorted(hits.items())
+        ]
+    )
 
 
 @app.post("/v1/check", response_model=CheckResponse)

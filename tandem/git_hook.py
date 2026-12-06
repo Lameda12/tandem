@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from tandem import common, symbols  # noqa: E402
+from tandem import common, indexer, symbols  # noqa: E402
 
 
 def _git_raw(cwd: Path, *args: str) -> str:
@@ -118,8 +118,15 @@ def _report_commit(root: Path) -> None:
     branch = common.branch(root)
     agent = os.environ.get("TANDEM_AGENT") or f"git:{user}"
 
+    updated_paths: list[str] = []
+    deleted_paths: list[str] = []
+
     for status, rel_path in changes:
         code = status[0]
+        if code == "D":
+            deleted_paths.append(rel_path)
+        else:
+            updated_paths.append(rel_path)
         if code == "A":
             after = symbols.read(root / rel_path)
             touched = symbols.touched(rel_path, after, None)
@@ -159,6 +166,11 @@ def _report_commit(root: Path) -> None:
         except (urllib.error.URLError, TimeoutError, OSError):
             # Stop immediately on unreachable/slow server rather than waiting timeout * N.
             return
+
+    try:
+        indexer.index_files(root, updated_paths, deleted_paths)
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return
 
 
 def main() -> None:
