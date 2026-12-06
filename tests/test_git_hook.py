@@ -89,7 +89,10 @@ def temp_repo(tmp_path: Path) -> Path:
 
 
 def _run_git_hook(
-    tandem_url: str, cwd: Path, timeout: str = "1.5"
+    tandem_url: str,
+    cwd: Path,
+    timeout: str = "1.5",
+    agent: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {
         **os.environ,
@@ -97,6 +100,8 @@ def _run_git_hook(
         "TANDEM_TIMEOUT": timeout,
         "PYTHONPATH": str(REPO_ROOT),
     }
+    if agent is not None:
+        env["TANDEM_AGENT"] = agent
     return subprocess.run(
         [sys.executable, "-m", "tandem.git_hook"],
         cwd=str(cwd),
@@ -138,7 +143,7 @@ def test_git_hook_root_modify_delete_and_fail_open(
     assert "a.py" in by_path
     assert set(by_path["a.py"]["symbols"]) >= {"login", "helper"}
 
-    # 2. Modify login() in a.py and commit -> Claude Code agent sees same_file and symbol advisories
+    # 2. Modify login() in a.py and commit
     a_py.write_text("def login(username: str):\n    return bool(username)\n\ndef helper():\n    return 1\n")
     subprocess.run(["git", "add", "a.py"], cwd=temp_repo, check=True, capture_output=True)
     subprocess.run(["git", "commit", "-m", "update login"], cwd=temp_repo, check=True, capture_output=True)
@@ -147,57 +152,61 @@ def test_git_hook_root_modify_delete_and_fail_open(
     assert res_mod.returncode == 0
     assert res_mod.stdout == ""
 
-    env = {
-        **os.environ,
-        "TANDEM_URL": tandem_server,
-        "PYTHONPATH": str(REPO_ROOT),
-    }
-    pre_a = subprocess.run(
-        [sys.executable, "-m", "tandem.hook", "--agent", "claude-code"],
-        input=json.dumps({
-            "session_id": "cc-other",
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Edit",
-            "cwd": str(temp_repo),
-            "tool_input": {
-                "file_path": str(a_py),
-                "old_string": "return 1",
-                "new_string": "return 2",
-            },
-        }),
-        cwd=str(temp_repo),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert pre_a.returncode == 0
-    out_a = json.loads(pre_a.stdout)["hookSpecificOutput"]
+    def _run_cc_pre(user: str, session_id: str, file_path: Path, old: str, new: str) -> subprocess.CompletedProcess[str]:
+        env = {
+            **os.environ,
+            "TANDEM_URL": tandem_server,
+            "TANDEM_USER": user,
+            "PYTHONPATH": str(REPO_ROOT),
+        }
+        return subprocess.run(
+            [sys.executable, "-m", "tandem.hook", "--agent", "claude-code"],
+            input=json.dumps({
+                "session_id": session_id,
+                "hook_event_name": "PreToolUse",
+                "tool_name": "Edit",
+                "cwd": str(temp_repo),
+                "tool_input": {
+                    "file_path": str(file_path),
+                    "old_string": old,
+                    "new_string": new,
+                },
+            }),
+            cwd=str(temp_repo),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # Alice's own agent (different session_id, same git user.name) gets no advisory
+    alice_a = _run_cc_pre("Alice", "cc-alice", a_py, "return 1", "return 2")
+    assert alice_a.returncode == 0
+    assert alice_a.stdout == ""
+
+    alice_b = _run_cc_pre("Alice", "cc-alice", b_py, "return login('alice')", "return login('bob')")
+    assert alice_b.returncode == 0
+    assert alice_b.stdout == ""
+
+    # Custom TANDEM_AGENT=git:custom-bot by Alice also does not warn Alice's agent
+    res_custom = _run_git_hook(tandem_server, temp_repo, agent="git:custom-bot")
+    assert res_custom.returncode == 0
+    alice_a_custom = _run_cc_pre("Alice", "cc-alice", a_py, "return 1", "return 2")
+    assert alice_a_custom.returncode == 0
+    assert alice_a_custom.stdout == ""
+
+    # Teammate Bob's agent sees same_file and symbol advisories from Alice's commit
+    bob_a = _run_cc_pre("Bob", "cc-bob", a_py, "return 1", "return 2")
+    assert bob_a.returncode == 0
+    out_a = json.loads(bob_a.stdout)["hookSpecificOutput"]
     assert out_a["permissionDecision"] == "deny"
     assert "[high]" in out_a["permissionDecisionReason"]
     assert "a.py" in out_a["permissionDecisionReason"]
+    assert "Alice (git commit)" in out_a["permissionDecisionReason"]
 
-    pre_b = subprocess.run(
-        [sys.executable, "-m", "tandem.hook", "--agent", "claude-code"],
-        input=json.dumps({
-            "session_id": "cc-other",
-            "hook_event_name": "PreToolUse",
-            "tool_name": "Edit",
-            "cwd": str(temp_repo),
-            "tool_input": {
-                "file_path": str(b_py),
-                "old_string": "return login('alice')",
-                "new_string": "return login('bob')",
-            },
-        }),
-        cwd=str(temp_repo),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert pre_b.returncode == 0
-    out_b = json.loads(pre_b.stdout)["hookSpecificOutput"]
+    bob_b = _run_cc_pre("Bob", "cc-bob", b_py, "return login('alice')", "return login('bob')")
+    assert bob_b.returncode == 0
+    out_b = json.loads(bob_b.stdout)["hookSpecificOutput"]
     assert out_b["permissionDecision"] == "deny"
     assert "[medium]" in out_b["permissionDecisionReason"]
     assert "login" in out_b["permissionDecisionReason"]

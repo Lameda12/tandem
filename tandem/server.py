@@ -127,10 +127,15 @@ class ReleaseRequest(BaseModel):
 # ---------- helpers ----------
 
 def _owned_by_me(row: sqlite3.Row, agent: str, user: str) -> bool:
-    # Claims made through MCP are owned by "user:<name>", so a dev's own
-    # claims never block that dev's agents. Edits are per agent session,
-    # so two agents run by the same dev still see each other's edits.
-    return row["agent"] == agent or row["agent"] == f"user:{user}"
+    # Claims ("user:<name>") and git fallback commits ("git:*" by the same
+    # user) are owned per user so a dev's own claims/commits never warn their
+    # own agents. Hook edits are per agent session, so two agents run by the
+    # same dev still see each other's edits.
+    return (
+        row["agent"] == agent
+        or row["agent"] == f"user:{user}"
+        or (row["agent"].startswith("git:") and row["user"] == user)
+    )
 
 
 def _ago(ts: float) -> str:
@@ -188,9 +193,13 @@ def check(req: CheckRequest, room: str = Depends(room_dep)) -> CheckResponse:
         ).fetchall()
 
     for ev in rows:
-        if ev["agent"] == req.agent:
+        if _owned_by_me(ev, req.agent, req.user):
             continue
-        who = f"{ev['user']}'s agent"
+        who = (
+            f"{ev['user']} (git commit)"
+            if ev["agent"].startswith("git:")
+            else f"{ev['user']}'s agent"
+        )
         if ev["path"] == req.path:
             key = f"same_file:{ev['id']}"
             out[key] = Advisory(
