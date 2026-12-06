@@ -3,13 +3,13 @@
     "PreToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "/Users/dev/tandem/tandem/.venv/bin/python -m tandem.hook --agent claude-code", "timeout": 5 }]
+        "hooks": [{ "type": "command", "command": "/path/to/tandem/.venv/bin/python -m tandem.hook --agent claude-code", "timeout": 5 }]
       }
     ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write|MultiEdit",
-        "hooks": [{ "type": "command", "command": "/Users/dev/tandem/tandem/.venv/bin/python -m tandem.hook --agent claude-code", "timeout": 5 }]
+        "hooks": [{ "type": "command", "command": "/path/to/tandem/.venv/bin/python -m tandem.hook --agent claude-code", "timeout": 5 }]
       }
     ]
   }

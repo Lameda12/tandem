@@ -54,7 +54,7 @@ Restart your agents so they pick up the new hooks. Check it's alive:
 | `.agents/mcp_config.json` | Antigravity MCP server |
 | `.git/hooks/post-commit` | git fallback for editors without hooks |
 
-It also pre-downloads tree-sitter grammars and indexes which files use which symbols. Use `--agent claude-code` or `--agent antigravity` to install only one. Hook commands point at the absolute path of the Python that ran `init`, so run it from the venv you installed into.
+It also pre-downloads tree-sitter grammars and indexes which files use which symbols. Use `--agent claude-code` or `--agent antigravity` to install only one. Hook commands point at the absolute path of the Python that ran `init`, so run it from the venv you installed into. The files in [`examples/`](examples) show the same config with a `/path/to/tandem` placeholder; you don't need to copy them, `tandem init` writes the real paths.
 
 ## how it works
 

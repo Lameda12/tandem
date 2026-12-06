@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/dev/tandem/tandem/.venv/bin/python -m tandem.hook --agent antigravity",
+            "command": "/path/to/tandem/.venv/bin/python -m tandem.hook --agent antigravity",
             "timeout": 5
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "/Users/dev/tandem/tandem/.venv/bin/python -m tandem.hook --agent antigravity",
+            "command": "/path/to/tandem/.venv/bin/python -m tandem.hook --agent antigravity",
             "timeout": 5
           }
         ]
